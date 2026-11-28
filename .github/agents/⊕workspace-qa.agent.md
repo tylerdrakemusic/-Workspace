@@ -65,7 +65,9 @@ classification. Deterministic results must be `PASS`; only
 `agent_skill_behavior` may be `NOT_VERIFIED_HOST_LIMITATION`, with a non-empty
 limitation. Include an `unverified` entry with a reason for every such result
 and no others. The FR CLI rejects missing, stale, malformed, ineligible, or
-out-of-worktree limitation evidence.
+out-of-worktree limitation evidence. Read each criterion's approved
+`verification_class` from the canonical FR record and copy it exactly into the
+evidence; the evidence author cannot assign or weaken the class.
 
 Report `PASS_WITH_LIMITATIONS` and advance to `ARCHITECTURE_REVIEW` only when
 all deterministic criteria pass, the remaining unverified criteria are

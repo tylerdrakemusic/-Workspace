@@ -63,3 +63,8 @@ Feature: Versioned FR acceptance criteria amendments
     Given a current criteria version has passing implementation evidence
     When the limitation artifact has a boolean schema version or mismatched reason
     Then the ledger blocks Functional QA advancement for malformed proof
+
+  Scenario: Limited QA class must match the approved criterion metadata
+    Given a current criteria version has passing implementation evidence
+    When QA labels an approved deterministic criterion as agent behavior
+    Then the ledger blocks Functional QA advancement

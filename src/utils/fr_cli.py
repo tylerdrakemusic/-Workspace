@@ -287,6 +287,17 @@ def _validate_limited_qa_artifact(
         return False
 
     expected_ids = {f"AC{index}" for index in range(1, len(approved_scenarios) + 1)}
+    expected_classes: dict[str, str] = {}
+    for index, scenario in enumerate(approved_scenarios, start=1):
+        if not isinstance(scenario, dict):
+            return False
+        verification_class = scenario.get("verification_class")
+        if not isinstance(verification_class, str) or verification_class not in {
+            "deterministic", "agent_skill_behavior", "conditional"
+        }:
+            return False
+        expected_classes[f"AC{index}"] = verification_class
+
     seen_ids: set[str] = set()
     unverified_reasons: dict[str, str] = {}
     for result in results:
@@ -301,6 +312,7 @@ def _validate_limited_qa_artifact(
             or not isinstance(classification, str)
             or not isinstance(outcome, str)
             or classification not in {"deterministic", "agent_skill_behavior", "conditional"}
+            or classification != expected_classes.get(criterion_id)
         ):
             return False
         seen_ids.add(criterion_id)

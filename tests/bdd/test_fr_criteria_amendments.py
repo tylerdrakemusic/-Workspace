@@ -841,6 +841,18 @@ def current_criteria_with_implementation_evidence(
     case["limitation_evidence_path"] = evidence_directory / "functional-qa.json"
     assert _run_cli(case, ["update-state", "FR-TEST-001", "BRANCHED"]) == 0
     assert _run_cli(case, ["update-state", "FR-TEST-001", "IN_PROGRESS"]) == 0
+    with sqlite3.connect(str(case["database_path"])) as connection:
+        current = connection.execute(
+            "SELECT acceptance_criteria FROM feature_requests WHERE id=?",
+            ("FR-TEST-001",),
+        ).fetchone()
+        criteria = json.loads(current[0])
+        criteria["acceptance_criteria"][0]["verification_class"] = "agent_skill_behavior"
+        case["current_hash"] = _criteria_hash(criteria)
+        connection.execute(
+            "UPDATE feature_requests SET acceptance_criteria=?, criteria_hash=? WHERE id=?",
+            (json.dumps(criteria), case["current_hash"], "FR-TEST-001"),
+        )
     assert _record_criteria_artifact(
         case,
         "implementation-evidence",
@@ -849,6 +861,48 @@ def current_criteria_with_implementation_evidence(
         criteria_hash=str(case["current_hash"]),
     ) == 0
     return case
+
+
+@when("QA labels an approved deterministic criterion as agent behavior")
+def record_self_classified_host_limitation(
+    host_limited_qa_case: dict[str, object],
+) -> None:
+    case = host_limited_qa_case
+    with sqlite3.connect(str(case["database_path"])) as connection:
+        current = connection.execute(
+            "SELECT acceptance_criteria FROM feature_requests WHERE id=?",
+            ("FR-TEST-001",),
+        ).fetchone()
+        criteria = json.loads(current[0])
+        criteria["acceptance_criteria"][0]["verification_class"] = "deterministic"
+        case["current_hash"] = _criteria_hash(criteria)
+        connection.execute(
+            "UPDATE feature_requests SET acceptance_criteria=?, criteria_hash=? WHERE id=?",
+            (json.dumps(criteria), case["current_hash"], "FR-TEST-001"),
+        )
+    assert _record_criteria_artifact(
+        case,
+        "implementation-evidence",
+        "IMPLEMENTATION:PASS",
+        version=case["current_version"],
+        criteria_hash=str(case["current_hash"]),
+    ) == 0
+    evidence_path = _write_limited_qa_evidence(
+        case,
+        classification="agent_skill_behavior",
+        result="NOT_VERIFIED_HOST_LIMITATION",
+    )
+    case["qa_artifact_exit"] = _record_criteria_artifact(
+        case,
+        "functional-qa-evidence",
+        "FUNCTIONAL_QA:PASS_WITH_LIMITATIONS; AC1=NOT_VERIFIED_HOST_LIMITATION",
+        version=case["current_version"],
+        criteria_hash=str(case["current_hash"]),
+        path=evidence_path,
+    )
+    case["qa_transition_exit"] = _run_cli(
+        case, ["update-state", "FR-TEST-001", "FUNCTIONAL_QA"]
+    )
 
 
 def _write_limited_qa_evidence(
