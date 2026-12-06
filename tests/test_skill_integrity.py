@@ -3832,12 +3832,56 @@ def test_pinned_sync_validates_later_symlink_before_writing_earlier_mapping(
     later_file.unlink()
     _create_file_symlink_or_skip(later_file, outside_source)
     pinned_commit = _commit_git_repo(repo_root)
+    pinned_blob = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "cat-file",
+            "blob",
+            f"{pinned_commit}:skills/later/SKILL.md",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+    regular_source = repo_root / "skills" / "example" / "SKILL.md"
+    regular_source.write_bytes(pinned_blob)
+    subprocess.run(
+        ["git", "-C", str(repo_root), "add", "skills/example/SKILL.md"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repo_root), "commit", "-m", "Add matching regular source"],
+        check=True,
+        capture_output=True,
+    )
+    pinned_commit = subprocess.run(
+        ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    ).stdout.strip()
+    assert subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "cat-file",
+            "blob",
+            f"{pinned_commit}:skills/later/SKILL.md",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout == pinned_blob
     later_file.unlink()
     later_file.write_text(expected_content, encoding="utf-8")
+    regular_source.write_text("working tree source\n", encoding="utf-8")
 
     repo["skills"] = ["example", "later"]
     repo["pinned_commit"] = pinned_commit
-    repo["sha256"] = _sha256(outside_source)
+    repo["sha256"] = hashlib.sha256(pinned_blob).hexdigest()
     config["log_file"] = str(tmp_path / "sync.log")
     config_path.write_text(json.dumps(config), encoding="utf-8")
 
@@ -3861,7 +3905,7 @@ def test_pinned_sync_validates_later_symlink_before_writing_earlier_mapping(
 
     output = run.stdout + run.stderr
     assert run.returncode != 0
-    assert "outside configured root" in output.lower()
+    assert "one regular git blob at the configured path" in output.lower()
     assert first_target.read_text(encoding="utf-8") == "preserve first target\n"
     assert not (manifest_path.parent.parent / "later" / "SKILL.md").exists()
     _assert_no_temporary_git_worktrees(repo_root)
@@ -4034,7 +4078,7 @@ def test_pinned_sync_rejects_symlink_escape_in_materialized_commit(
 
     output = run.stdout + run.stderr
     assert run.returncode != 0
-    assert "outside configured root" in output.lower()
+    assert "one regular git blob at the configured path" in output.lower()
     assert target_file.read_text(encoding="utf-8") == "local customization\n"
 
 
