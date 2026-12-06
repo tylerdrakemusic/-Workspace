@@ -104,10 +104,13 @@ def _make_checkout(
             if copy_hooks:
                 shutil.copytree(HOOK_SCRIPTS, private_hooks, dirs_exist_ok=True)
             else:
-                (private_hooks / "pre-push").write_text(
+                private_pre_push = private_hooks / "pre-push"
+                private_pre_push.write_text(
                     "#!/bin/sh\necho 'private pre-push guard invoked'\nexit 1\n",
                     encoding="utf-8",
                 )
+                if os.name != "nt":
+                    private_pre_push.chmod(0o755)
             _git(repo_path, "config", "--local", "core.hooksPath", "private-hooks")
 
     public_repositories = {
@@ -405,36 +408,26 @@ def test_installer_rejects_noncanonical_life_alias_before_hook_changes(
     config_path.write_text(json.dumps(config), encoding="utf-8")
 
     projects_root = case["workspace_root"].parent
-    outside_root = tmp_path / "outside-life"
-    outside_root.mkdir()
-    (outside_root / "AGENT_STARTUP.md").write_text("outside fixture\n", encoding="utf-8")
-    _git(outside_root, "init", "--quiet")
+    alias_root = projects_root / "life-link"
+    alias_root.mkdir()
+    (alias_root / "AGENT_STARTUP.md").write_text("Life alias fixture\n", encoding="utf-8")
+    _git(alias_root, "init", "--quiet")
     _git(
-        outside_root,
+        alias_root,
         "config",
         "--local",
         "remote.origin.url",
         "https://github.com/tylerdrakemusic/Life.git",
     )
-    outside_hooks = outside_root / "private-hooks"
-    outside_hooks.mkdir()
-    (outside_hooks / "pre-push").write_text(
+    alias_hooks = alias_root / "private-hooks"
+    alias_hooks.mkdir()
+    alias_pre_push = alias_hooks / "pre-push"
+    alias_pre_push.write_text(
         "#!/bin/sh\nexit 1\n", encoding="utf-8"
     )
-    _git(outside_root, "config", "--local", "core.hooksPath", "private-hooks")
-    junction = projects_root / "life-link"
-    link_run = subprocess.run(
-        ["cmd", "/c", "mklink", "/J", str(junction), str(outside_root)],
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    if link_run.returncode != 0:
-        pytest.skip(f"Windows directory junction unavailable: {link_run.stderr}")
-    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
-    if not junction.lstat().st_file_attributes & reparse_flag:
-        pytest.skip("Created directory alias is not a Windows reparse point")
+    if os.name != "nt":
+        alias_pre_push.chmod(0o755)
+    _git(alias_root, "config", "--local", "core.hooksPath", "private-hooks")
 
     run = _run_installer(case)
 
@@ -446,6 +439,7 @@ def test_installer_rejects_noncanonical_life_alias_before_hook_changes(
         assert _configured_hooks(repo_path) == "private-hooks"
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction creation uses cmd and mklink")
 def test_installer_rejects_reparse_canonical_hook_directory(
     tmp_path: Path,
 ) -> None:
@@ -484,6 +478,7 @@ def test_installer_rejects_reparse_canonical_hook_directory(
         assert _configured_hooks(repo_path) == "private-hooks"
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction creation uses cmd and mklink")
 def test_installer_rejects_repository_junction_before_public_hook_changes(
     tmp_path: Path,
 ) -> None:
@@ -611,15 +606,30 @@ def test_late_public_hook_write_failure_rolls_back_earlier_repositories(
     shim_directory.mkdir()
     for repo_path in case["public_repositories"].values():
         _git(repo_path, "config", "--local", "core.hooksPath", "prior-public-hooks")
-    (shim_directory / "git.cmd").write_text(
-        "@echo off\r\n"
-        "if /I \"%~3\"==\"config\" if /I \"%~2\"==\"%FAIL_GIT_REPO%\" (\r\n"
-        "  if /I \"%~4\"==\"core.hooksPath\" exit /b 1\r\n"
-        "  if /I \"%~5\"==\"--replace-all\" if /I \"%~6\"==\"core.hooksPath\" exit /b 1\r\n"
-        ")\r\n"
-        "\"%REAL_GIT_EXE%\" %*\r\n",
-        encoding="utf-8",
-    )
+    if os.name == "nt":
+        shim_path = shim_directory / "git.cmd"
+        shim_path.write_text(
+            "@echo off\r\n"
+            "if /I \"%~3\"==\"config\" if /I \"%~2\"==\"%FAIL_GIT_REPO%\" (\r\n"
+            "  if /I \"%~4\"==\"core.hooksPath\" exit /b 1\r\n"
+            "  if /I \"%~5\"==\"--replace-all\" if /I \"%~6\"==\"core.hooksPath\" exit /b 1\r\n"
+            ")\r\n"
+            "\"%REAL_GIT_EXE%\" %*\r\n",
+            encoding="utf-8",
+        )
+    else:
+        shim_path = shim_directory / "git"
+        shim_path.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = "-C" ] && [ "$2" = "$FAIL_GIT_REPO" ] && '
+            '[ "$3" = "config" ] && [ "$4" = "--local" ] && '
+            '[ "$5" = "--replace-all" ] && [ "$6" = "core.hooksPath" ]; then\n'
+            "  exit 1\n"
+            "fi\n"
+            'exec "$REAL_GIT_EXE" "$@"\n',
+            encoding="utf-8",
+        )
+        shim_path.chmod(0o755)
     case["environment"] = os.environ.copy()
     case["environment"]["PATH"] = str(shim_directory) + os.pathsep + os.environ["PATH"]
     case["environment"]["REAL_GIT_EXE"] = git_executable

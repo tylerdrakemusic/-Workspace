@@ -3352,7 +3352,29 @@ def test_configured_companion_inventory_has_exact_sources_targets_and_hash_contr
         }
     ) == 14
     assert len({companion["identity"] for _, companion in records}) == 14
-    assert all(companion["required"] is True for _, companion in records)
+    optional_source_adaptations = [
+        (repo_name, companion)
+        for repo_name, companion in records
+        if not companion["required"]
+    ]
+    assert [
+        (repo_name, companion["identity"])
+        for repo_name, companion in optional_source_adaptations
+    ] == [
+        (
+            "addyosmani-agent-skills",
+            "addyosmani-agent-skills:skills/security-and-hardening/references/hardening-patterns.md",
+        )
+    ]
+    optional_source_identity = optional_source_adaptations[0][1]["identity"]
+    assert all(
+        companion["required"] is True
+        for _, companion in records
+        if companion["identity"] != optional_source_identity
+    )
+    assert optional_source_adaptations[0][1]["hash_contract"][
+        "reviewed_adaptation_sha256"
+    ] == "006c60c4dc3e6a083ddc61ca012e04d100b27c3392b67bfe90356cd4d7416b92"
     assert all(
         companion["hash_contract"]["algorithm"] == "sha256"
         and companion["hash_contract"]["accepted_baselines"]
