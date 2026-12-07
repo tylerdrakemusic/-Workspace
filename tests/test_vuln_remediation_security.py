@@ -16,6 +16,8 @@ import re
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.version import Version
 
 # ── path helpers ──────────────────────────────────────────────────────────────
 
@@ -30,6 +32,35 @@ _requires_music = pytest.mark.skipif(
 
 def _read(path: str | Path) -> str:
     return Path(path).read_text(encoding="utf-8")
+
+
+def test_workspace_requirements_exclude_vulnerable_venv_versions() -> None:
+    requirements = {
+        requirement.name.lower(): requirement
+        for line in _read(_WORKSPACE_ROOT / "requirements.txt").splitlines()
+        if line.strip() and not line.lstrip().startswith(("#", "-"))
+        for requirement in [Requirement(line)]
+    }
+    vulnerable_to_fixed = {
+        "certifi": ("2026.7.22", "2026.10.18"),
+        "filelock": ("4.0.9", "4.3.0"),
+        "oauthlib": ("4.0.0", "4.0.1"),
+        "opentelemetry-api": ("1.45.1", "1.45.2"),
+        "pyasn1": ("0.6.4", "0.6.5"),
+        "pyjwt": ("2.14.0", "2.15.0"),
+        "pypdf": ("6.16.1", "6.21.4"),
+        "setuptools": ("84.0.0", "84.1.0"),
+    }
+
+    for package, (vulnerable, fixed) in vulnerable_to_fixed.items():
+        assert package in requirements, f"{package} needs a declared security floor"
+        specifier = requirements[package].specifier
+        assert not specifier.contains(Version(vulnerable)), (
+            f"{package} requirement still allows vulnerable {vulnerable}"
+        )
+        assert specifier.contains(Version(fixed)), (
+            f"{package} requirement excludes fixed {fixed}"
+        )
 
 
 # ── dashboard_portal: shell=True removed ─────────────────────────────────────

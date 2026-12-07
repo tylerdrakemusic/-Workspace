@@ -1243,10 +1243,11 @@ def test_real_portal_started_workout_process_is_verified_and_restarted(
         "HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler).serve_forever()\n",
         encoding="utf-8",
     )
+    service_python = Path(sys.base_prefix) / "python.exe"
     service = {
         "name": "Workout",
         "port": port,
-        "cmd": f'"{sys.executable}" "{server_script}" {port}',
+        "cmd": f'"{service_python}" "{server_script}" {port}',
         "working_directory": str(server_directory),
         "readiness_url": f"http://127.0.0.1:{port}/health",
         "accepted_statuses": [200],
