@@ -542,10 +542,11 @@ def test_missing_private_pre_push_guard_fails_before_public_hook_changes(
         assert _configured_hooks(repo_path) == "private-hooks"
 
 
-def test_global_pre_push_hook_cannot_substitute_for_private_repo_guard(
-    tmp_path: Path,
+@pytest.mark.parametrize("configuration_scope", ("global", "system", "command"))
+def test_non_local_pre_push_hook_cannot_substitute_for_private_repo_guard(
+    tmp_path: Path, configuration_scope: str
 ) -> None:
-    case = _make_checkout(tmp_path / "global-private-hook-override")
+    case = _make_checkout(tmp_path / f"{configuration_scope}-private-hook-override")
     capital_repository = case["private_repositories"]["ΣCapital"]
     _git(capital_repository, "config", "--local", "--unset-all", "core.hooksPath")
     (capital_repository / "private-hooks" / "pre-push").unlink()
@@ -553,16 +554,29 @@ def test_global_pre_push_hook_cannot_substitute_for_private_repo_guard(
     global_hooks = tmp_path / "global-hooks"
     global_hooks.mkdir()
     (global_hooks / "pre-push").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-    global_config = tmp_path / "global.gitconfig"
-    subprocess.run(
-        ["git", "config", "--file", str(global_config), "core.hooksPath", str(global_hooks)],
-        check=True,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
     environment = os.environ.copy()
-    environment["GIT_CONFIG_GLOBAL"] = str(global_config)
+    for name in tuple(environment):
+        if name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")):
+            environment.pop(name)
+    environment.pop("GIT_CONFIG_COUNT", None)
+    environment.pop("GIT_CONFIG_NOSYSTEM", None)
+    environment.pop("GIT_CONFIG_PARAMETERS", None)
+    for scope in ("global", "system"):
+        config_path = tmp_path / f"{scope}.gitconfig"
+        config_path.write_text("", encoding="utf-8")
+        environment[f"GIT_CONFIG_{scope.upper()}"] = str(config_path)
+        if configuration_scope == scope:
+            subprocess.run(
+                ["git", "config", "--file", str(config_path), "core.hooksPath", str(global_hooks)],
+                check=True,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+    if configuration_scope == "command":
+        environment["GIT_CONFIG_COUNT"] = "1"
+        environment["GIT_CONFIG_KEY_0"] = "core.hooksPath"
+        environment["GIT_CONFIG_VALUE_0"] = str(global_hooks)
     case["environment"] = environment
 
     run = _run_installer(case)
