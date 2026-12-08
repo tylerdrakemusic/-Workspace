@@ -542,6 +542,37 @@ def test_missing_private_pre_push_guard_fails_before_public_hook_changes(
         assert _configured_hooks(repo_path) == "private-hooks"
 
 
+def test_global_pre_push_hook_cannot_substitute_for_private_repo_guard(
+    tmp_path: Path,
+) -> None:
+    case = _make_checkout(tmp_path / "global-private-hook-override")
+    capital_repository = case["private_repositories"]["ΣCapital"]
+    _git(capital_repository, "config", "--local", "--unset-all", "core.hooksPath")
+    (capital_repository / "private-hooks" / "pre-push").unlink()
+
+    global_hooks = tmp_path / "global-hooks"
+    global_hooks.mkdir()
+    (global_hooks / "pre-push").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    global_config = tmp_path / "global.gitconfig"
+    subprocess.run(
+        ["git", "config", "--file", str(global_config), "core.hooksPath", str(global_hooks)],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    environment = os.environ.copy()
+    environment["GIT_CONFIG_GLOBAL"] = str(global_config)
+    case["environment"] = environment
+
+    run = _run_installer(case)
+
+    assert run.returncode != 0, run.stdout + run.stderr
+    assert "private repo pre-push guard preflight failed" in run.stdout.lower()
+    for repo_path in case["public_repositories"].values():
+        assert _configured_hooks(repo_path) is None
+
+
 def test_worktree_hook_override_blocks_silent_shared_hook_installation(
     tmp_path: Path,
 ) -> None:

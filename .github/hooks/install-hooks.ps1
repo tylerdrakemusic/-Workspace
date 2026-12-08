@@ -184,13 +184,26 @@ foreach ($repoProperty in $visibilityConfig.repos.PSObject.Properties) {
 function Get-PrivatePrePushGuardPath {
     param([Parameter(Mandatory)][string]$RepositoryPath)
 
-    $effectiveHooksPath = & git -C $RepositoryPath config --path --get core.hooksPath 2>$null
-    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($effectiveHooksPath)) {
-        $hooksRoot = ([string]$effectiveHooksPath).Trim()
+    $hooksPathConfiguration = & git -C $RepositoryPath config --show-scope --path --get core.hooksPath 2>$null
+    $configurationExitCode = $LASTEXITCODE
+    if ($configurationExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($hooksPathConfiguration)) {
+        $configuration = ([string]$hooksPathConfiguration).Trim()
+        $scopeSeparator = $configuration.IndexOf([char]9)
+        if ($scopeSeparator -lt 1) {
+            return $null
+        }
+        $configurationScope = $configuration.Substring(0, $scopeSeparator)
+        if ($configurationScope -notin @("local", "worktree")) {
+            return $null
+        }
+        $hooksRoot = $configuration.Substring($scopeSeparator + 1).Trim()
+        if ([string]::IsNullOrWhiteSpace($hooksRoot)) {
+            return $null
+        }
         if (-not [System.IO.Path]::IsPathRooted($hooksRoot)) {
             $hooksRoot = Join-Path $RepositoryPath $hooksRoot
         }
-    } else {
+    } elseif ($configurationExitCode -eq 1) {
         $hooksRoot = & git -C $RepositoryPath rev-parse --git-path hooks 2>$null
         if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($hooksRoot)) {
             return $null
@@ -199,6 +212,8 @@ function Get-PrivatePrePushGuardPath {
         if (-not [System.IO.Path]::IsPathRooted($hooksRoot)) {
             $hooksRoot = Join-Path $RepositoryPath $hooksRoot
         }
+    } else {
+        return $null
     }
     return Join-Path ([string]$hooksRoot).Trim() "pre-push"
 }
