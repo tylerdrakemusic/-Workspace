@@ -194,7 +194,12 @@ function Resolve-PinnedSource {
     if ($LASTEXITCODE -ne 0) {
         throw "Pinned source $gitPath is unavailable at commit $PinnedCommit"
     }
-
+    $treeOutput = @(& git -C $RepositoryPath ls-tree -r $PinnedCommit -- $gitPath 2>&1)
+    $treeExitCode = $LASTEXITCODE
+    $isRegularBlob = $treeExitCode -eq 0 -and $treeOutput.Count -eq 1 -and $treeOutput[0] -match '^(100644|100755) blob [0-9a-f]{40,64}\t'
+    if (-not $isRegularBlob) {
+        throw "Pinned source must be one regular Git blob at the configured path"
+    }
     $worktreePath = Join-Path ([IO.Path]::GetTempPath()) ("skill-sync-" + [Guid]::NewGuid().ToString("N"))
     $null = $PinnedSources.Add([pscustomobject]@{
         RepositoryPath = $RepositoryPath
