@@ -54,13 +54,13 @@ does not install a task during tests:
 .\tools\register_database_backup_task.ps1
 ```
 
-The task is named `⊕Workspace-DatabaseBackup`, runs daily at 02:00 local time,
-and invokes `tools\run_database_backup.ps1` with the explicit `C:\G\python.exe`
-path, the reviewed manifest, and the workspace source root. Registration uses
-`-Force`, so an existing task with the same name is replaced. The launcher
-verifies that the
-configured destination is exactly `E:\WorkspaceBackup`, that the directory is
-mounted, and that the marker matches before invoking the generic Python runner.
+The task is named `⊕Workspace-DatabaseBackup`. Registration defaults to 02:00
+local time; check Task Scheduler for the actual trigger before re-registering.
+Registration uses `-Force` and replaces the existing task and its trigger.
+The task uses an interactive logon, starts when available, and retries a failure
+up to three times at 15-minute intervals without overlapping instances. The
+launcher verifies the configured destination, mount, and marker before invoking
+the Python runner with the reviewed manifest and approved project roots.
 
 ## Unplugged-drive behavior
 
@@ -68,6 +68,21 @@ If E: is unplugged, unavailable, or missing its marker, the launcher exits with
 an error before loading the manifest or copying any database. A mismatched
 marker has the same fail-closed behavior. There is no alternate-drive or
 canonical-database fallback.
+
+Check **Last Run Result** in Task Scheduler for the launcher failure:
+
+| Decimal | Hex | Meaning |
+| --- | --- | --- |
+| 11 | `0xB` | Trusted backup volume unavailable |
+| 12 | `0xC` | Trusted backup volume marker missing |
+| 13 | `0xD` | Marker disagrees with `WORKSPACE_BACKUP_VOLUME_ID` |
+
+For a mismatch, independently verify the mounted volume GUID and filesystem
+serial against the approved identity before replacing the marker. Marker
+replacement requires explicit operator authorization; do not change the
+configured identity to match an unexpected marker. After repair, use **Run** on
+the existing task in Task Scheduler, then verify a zero result and a fresh,
+authenticated generation covering the approved scope.
 
 ## Adding future databases
 

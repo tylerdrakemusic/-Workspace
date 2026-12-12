@@ -48,14 +48,17 @@ if ($volume.TrimEnd('\') -ine $canonical.TrimEnd('\')) {
     throw "Backup volume must be E:\WorkspaceBackup; refusing fallback destination."
 }
 if (-not (Test-Path -LiteralPath $volume -PathType Container)) {
-    throw "Backup volume is unavailable: $volume"
+    [Console]::Error.WriteLine('Trusted backup volume is unavailable.')
+    exit 11
 }
 $marker = Join-Path $volume '.backup-volume-identity'
 if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) {
-    throw "Trusted backup volume marker is absent: $marker"
+    [Console]::Error.WriteLine('Trusted backup volume marker is absent.')
+    exit 12
 }
-if ((Get-Content -LiteralPath $marker -Raw).Trim() -cne $env:WORKSPACE_BACKUP_VOLUME_ID) {
-    throw 'Trusted backup volume marker does not match WORKSPACE_BACKUP_VOLUME_ID.'
+if (([IO.File]::ReadAllText($marker)).Trim() -cne $env:WORKSPACE_BACKUP_VOLUME_ID) {
+    [Console]::Error.WriteLine('Trusted backup volume marker does not match WORKSPACE_BACKUP_VOLUME_ID.')
+    exit 13
 }
 
 $runnerArguments = @(

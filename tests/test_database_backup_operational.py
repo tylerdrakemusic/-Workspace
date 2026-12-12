@@ -141,14 +141,22 @@ def test_powershell_launcher_forwards_verified_volume_identity_to_python() -> No
 
 
 @pytest.mark.skipif(os.name != "nt", reason="PowerShell launcher requires Windows")
-def test_launcher_exports_machine_environment_configuration_to_runner(
+@pytest.mark.parametrize(
+    ("marker_identity", "expected_exit"),
+    [("machine-volume-id", 0), (None, 11), (None, 12), ("wrong-volume-id", 13)],
+)
+def test_launcher_checks_trusted_volume_and_exports_machine_configuration(
     tmp_path: Path,
+    marker_identity: str | None,
+    expected_exit: int,
 ) -> None:
     tools = Path(__file__).resolve().parents[1] / "tools"
     launcher = (tools / "run_database_backup.ps1").read_text(encoding="utf-8")
     volume = tmp_path / "volume"
-    volume.mkdir()
-    (volume / ".backup-volume-identity").write_text("machine-volume-id\n", encoding="utf-8")
+    if expected_exit != 11:
+        volume.mkdir()
+    if marker_identity is not None:
+        (volume / ".backup-volume-identity").write_text(marker_identity + "\n", encoding="utf-8")
     output = tmp_path / "runner-output.json"
     (tmp_path / "approved-manifest.json").write_text("{}", encoding="utf-8")
     (tmp_path / "run_database_backup.py").write_text(
@@ -219,7 +227,12 @@ def test_launcher_exports_machine_environment_configuration_to_runner(
         env=environment,
     )
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.returncode == expected_exit, completed.stderr
+    if expected_exit:
+        assert not output.exists()
+        assert "machine-volume-id" not in completed.stderr
+        assert "wrong-volume-id" not in completed.stderr
+        return
     consumed = json.loads(output.read_text(encoding="utf-8"))
     assert consumed["volume"] == str(volume)
     assert consumed["volume_id"] == "machine-volume-id"
@@ -587,6 +600,17 @@ def test_powershell_registration_uses_canonical_workspace_launcher() -> None:
     ).read_text(encoding="utf-8")
 
     assert "$Launcher = Join-Path $WorkspaceRoot 'tools\\run_database_backup.ps1'" in script
+
+
+def test_scheduler_registration_retries_failures_without_overlapping_runs() -> None:
+    script = (
+        Path(__file__).resolve().parents[1] / "tools" / "register_database_backup_task.ps1"
+    ).read_text(encoding="utf-8")
+    settings = script.split("$settings =", 1)[1].split("$principal =", 1)[0]
+
+    assert "-StartWhenAvailable" in settings
+    assert "-RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 15)" in settings
+    assert "-MultipleInstances IgnoreNew" in settings
 
 
 def test_scheduler_action_is_secret_free_and_uses_one_normalized_project_root_argument() -> None:
